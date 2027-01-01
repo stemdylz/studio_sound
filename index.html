@@ -380,7 +380,7 @@ footer{position:fixed;inset:auto 0 0;background:#0e0e10f7;border-top:1px solid #
 <div id="rdPick" style="display:grid;gap:14px"><label class="f">The room hears it on<select id="dRoom"></select></label><label class="f" id="dMeL">I hear it on<select id="dMe"></select></label><label class="c"><input type="checkbox" id="dVoice"><span>Include my live voice</span></label></div>
 <div id="rdHow" class="soft"></div><div class="row" style="justify-content:flex-end"><button id="rdRetry">Look again</button><button id="rdTest">Play a test sound</button><button class="go" id="rdOk">Done</button></div></div></dialog>
 
-<script src="samples.js"></script>
+<script src="samples-f7af3103.js"></script>
 <script src="lame.js"></script>
 <script>
 {
@@ -552,10 +552,13 @@ const tonic=()=>mod(song.key+song.shift);
 /* ---------- the players ---------- */
 const rng=s=>()=>(s=(s*16807)%2147483647)/2147483647,hz=m=>440*2**((m-69)/12);
 const irs={};function ir(c,len){const key=len+'@'+c.sampleRate;if(irs[key])return irs[key];const R=rng(77),n=len*c.sampleRate|0,b=new AudioBuffer({numberOfChannels:2,length:n,sampleRate:c.sampleRate});for(let ch=0;ch<2;ch++){const d=b.getChannelData(ch);let lp=0;for(let i=0;i<n;i++){const x=i/n;lp+=(R()*2-1-lp)*(.85-.6*x);d[i]=lp*Math.pow(1-x,2.6)*Math.min(1,i/200)}}return irs[key]=b}
-const smp={};async function need(k){if(!k||smp[k])return smp[k];return smp[k]=(async()=>{const out=[];for(const[m,c,b]of window.SAMPLES?.[k]||[]){const u=Uint8Array.from(atob(b),x=>x.charCodeAt(0)),a=await new OfflineAudioContext(1,1,SR).decodeAudioData(u.buffer),d=a.getChannelData(0);let pk=0;for(const x of d)pk=Math.max(pk,Math.abs(x));let o=0;while(o<d.length&&Math.abs(d[o])<pk*.05)o++;out.push({m:m+c/100,b:a,o:Math.max(0,o/SR-.004)})}return out})()}
+const smp={};let smpAsk=null;
+const smpGet=()=>smpAsk||=new Promise(ok=>{const o=document.querySelector('script[src*="samples"]');if(!o)return ok();const n=document.createElement('script');n.src=o.src.split('?')[0]+'?r='+Date.now();n.onload=n.onerror=()=>{n.remove();ok()};document.head.append(n)}).finally(()=>smpAsk=null);
+async function need(k){if(!k||smp[k])return smp[k];return smp[k]=(async()=>{if(!window.SAMPLES?.[k])await smpGet();if(!window.SAMPLES?.[k])throw Error('sounds');const out=[];for(const[m,c,b]of window.SAMPLES[k])for(let go=0;go<2;go++)try{const u=Uint8Array.from(atob(b),x=>x.charCodeAt(0)),a=await new OfflineAudioContext(1,1,SR).decodeAudioData(u.buffer),d=a.getChannelData(0);let pk=0;for(const x of d)pk=Math.max(pk,Math.abs(x));let o=0;while(o<d.length&&Math.abs(d[o])<pk*.05)o++;out.push({m:m+c/100,b:a,o:Math.max(0,o/SR-.004)});break}catch(e){if(go)console.warn('note',k,m,e);else await wait(60)}if(!out.length)throw Error('sounds');return out})().catch(e=>{delete smp[k];throw e})}
+const soundErr=e=>e?.message==='sounds'?'Some instruments have not finished downloading. Check your connection, then try again.':"The music couldn't be made this time. Try again, and if it keeps happening, tell me this: "+String(e?.message||e).slice(0,90);
 const nz=(()=>{const b=new AudioBuffer({numberOfChannels:1,length:SR*2,sampleRate:SR}),d=b.getChannelData(0),R=rng(4242);for(let i=0;i<d.length;i++)d[i]=R()*2-1;return b})();
 const TAIL=2.4;
-async function renderBar(P,o){const out=[];for(let z=0;z<P.layers.length;z+=8)out.push(...await renderPart(P,o,z,Math.min(P.layers.length,z+8)));return out}
+async function renderBar(P,o){const out=[];for(let z=0;z<P.layers.length;z+=8){const e=Math.min(P.layers.length,z+8);try{out.push(...await renderPart(P,o,z,e))}catch(x){if(x.message==='sounds')throw x;console.warn(x);await wait(200);for(let k=z;k<e;k+=3)out.push(...await renderPart(P,o,k,Math.min(e,k+3)))}}return out}
 async function renderPart(P,o,z0,z1){ // one bar, each layer on its own channel, eight at a time for Safari
  const Ls=P.layers,c=new OfflineAudioContext(z1-z0,Math.ceil((P.bar+TAIL)*SR),SR),mg=c.createChannelMerger(z1-z0);mg.connect(c.destination);
  const N=P.m*4,st=P.bar/N,R=rng(1000+o.b*131+o.e*17+o.ch[0].r*7),at=i=>i*st+(i%4===2?P.sw*st*4/6:i%4===3?P.sw*st*.3:0),chAt=i=>o.ch[Math.min(o.ch.length-1,Math.floor(i/N*o.ch.length))],chs=o.ch.map((x,i)=>[x,Math.round(i*N/o.ch.length),N/o.ch.length]);
@@ -625,7 +628,7 @@ let tok=0,rt;function remake(delay=250){clearTimeout(rt);stop();const my=++tok,a
   else if(song.src==='yt')b=song.yt?await ytLoad(song.yt.id,alive):null;
   else if(!song.file)b=null;
   else{if(!rawFile||rawFile.f!==song.file){const f=song.file;rawFile={f,b:await new OfflineAudioContext(2,1,SR).decodeAudioData(await f.arrayBuffer())}}let x=rawFile.b;if(!alive())return;if(song.novox)x=await lessVox(x);if(song.shift)x=await pitchShift(x,song.shift,alive);if(x)b={len:x.duration,buf:x}}
-  if(!alive())return;music=b}catch(e){if(!alive())return;console.error(e);music=null;if(song.src==='yt'&&ytBlocked(e)){busy=0;paintT();return}note(song.src==='yt'?ytMsg(e):song.src==='file'?"That file couldn't be opened. Try an MP3 or WAV version.":"The music couldn't be made. Try another style.")}
+  if(!alive())return;music=b}catch(e){if(!alive())return;console.error(e);music=null;if(song.src==='yt'&&ytBlocked(e)){busy=0;paintT();return}note(song.src==='yt'?ytMsg(e):song.src==='file'?"That file couldn't be opened. Try an MP3 or WAV version.":soundErr(e),song.src==='band'?'Try again':null,()=>remake(0),song.src==='band'?20000:9000)}
   busy=0;pos=Math.min(pos,dur());paintT();linePos=-9;paintRoad();if(view==='mix')paintMix();paintTimes()},delay)}
 // without music the track is as long as the takes on it; while recording it simply keeps growing, up to 20 minutes
 const voiceOnly=()=>!!music?.silent,takesEnd=()=>Math.max(0,...takes.map(t=>tAt(t)+tLen(t)));
@@ -1031,7 +1034,7 @@ setInterval(loopPump,350);
 async function loopPlay(o={}){ // o: changes to try on the song, o.hot: the instrument being shown
  const my=++lpTok,{hot,e=3,layers,...ch}=o,S={...song,arr:null,...ch,shift:0},st=STYLES[S.style];audio();if(playing)stop();lpBusy=true;bEq();
  const T={...S,secs:['Loop'],extra:[],arr:{key:S.key,minor:!!MOODS[S.mood].minor,meter:st.m||4,sec:{Loop:{e,ch:secDef({...S,arr:null},'Verse').ch.slice(0,4)}},layers:layers||layersOf({...S,extra:[]})}},id=JSON.stringify([T.style,T.key,T.bpm,T.arr]);
- let R=lpKeep.get(id);if(!R)try{const bc=barCache,q=await band(T,()=>my===lpTok);barCache=bc;R={ev:q.ev.filter(x=>x.t<q.plan.len-.01).sort((a,b)=>a.t-b.t),len:q.plan.len,bar:q.plan.bar};lpKeep.set(id,R);if(lpKeep.size>4)lpKeep.delete(lpKeep.keys().next().value)}catch(x){if(my===lpTok){lpBusy=false;bEq();if(x.message!=='stale'){console.error(x);note("That idea wouldn't play. Try another one.")}}return}
+ let R=lpKeep.get(id);if(!R)try{const bc=barCache,q=await band(T,()=>my===lpTok);barCache=bc;R={ev:q.ev.filter(x=>x.t<q.plan.len-.01).sort((a,b)=>a.t-b.t),len:q.plan.len,bar:q.plan.bar};lpKeep.set(id,R);if(lpKeep.size>4)lpKeep.delete(lpKeep.keys().next().value)}catch(x){if(my===lpTok){lpBusy=false;bEq();if(x.message!=='stale'){console.error(x);note(soundErr(x),'Try again',()=>bTry(o),20000)}}return}
  if(my!==lpTok||view!=='build')return;if(ctx.state!=='running')await ctx.resume();lpBusy=false;if(!R.ev.length){bEq();return}
  const n=ctx.currentTime,same=lp&&Math.abs(lp.bar-R.bar)<.001&&lp.len===R.len,at=same?lp.o+Math.ceil((n+.1-lp.o)/lp.bar)*lp.bar:n+.12,g=ctx.createGain();g.connect(base);
  const L={ev:R.ev,len:R.len,bar:R.bar,from:at,o:same?lp.o:at,i:0,k:0,src:new Set(),g,bus:musicBus(ctx,g),hot};if(same){L.k=Math.floor((at-L.o)/L.len)}if(lp)loopEnd(lp,same?at-.02:n);
